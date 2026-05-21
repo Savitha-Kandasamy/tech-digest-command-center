@@ -4,11 +4,7 @@ namespace TechDigest.Api.Models;
 
 public class NotifyRequest
 {
-    [EmailAddress]
-    public string? Email { get; set; }
-
-    public string? WhatsAppNumber { get; set; }
-
+    [EmailAddress] public string? Email { get; set; }
     public int MaxItems { get; set; } = 5;
 }
 

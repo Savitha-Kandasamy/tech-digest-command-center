@@ -1,113 +1,136 @@
-# Tech Digest — Command Center
+# Tech Digest
 
-Secure, internal web dashboard that fetches the latest architectural updates
-from the Microsoft .NET engineering teams, parses the RSS feeds, and routes a
-cleanly formatted summary to **Email** or **WhatsApp** via the Courier API.
+A personalised, AI-summarised tech-news digest delivered to your inbox at 9:30 AM IST
+(configurable). Pick your topics, plug in any custom RSS feed, and a background worker
+sends you the day's best stories — auto-summarised, importance-ranked, sorted.
 
 ```
 tech-digest-command-center/
-├── frontend/    React 18 + Vite + Tailwind CSS (dark palette, Sonner toasts)
-└── backend/     .NET 8 Web API (RSS parsing via System.ServiceModel.Syndication)
+├── backend/    .NET 8 Web API · EF Core · MailKit · Serilog
+└── frontend/   React 18 · Vite · Tailwind · PWA
 ```
 
-The two sides are fully decoupled — the frontend talks to the backend over
-HTTP only, so you can deploy them to **Azure Static Web Apps** and
-**Azure App Service** independently.
+---
+
+## Features
+
+- **Multi-user accounts** — register, login, email verification (6-digit code), forgot/reset password
+- **Personalised digest** — pick topic categories (.NET, AI/ML, Cloud, Dev Tools, Startups, General Tech) + add your own RSS URLs
+- **AI summaries + importance ranking** via Google Gemini (free tier) — each post is auto-labelled `urgent` / `important` / `normal`
+- **Story deduplication** — same headline from 3 sources? Shows once.
+- **Scheduling** — daily, weekdays-only, weekly, or on-demand. Snooze 1/7/30 days
+- **Multiple destination emails** per user — send your digest to yourself + your team
+- **Preview tab** — see exactly what would be sent before clicking send
+- **History tab** — last 30 days of dispatched digests
+- **Light / dark theme**, PWA install, autosave settings, onboarding wizard
+- **Production-ready infra** — JWT auth with rate-limited login, Serilog JSON logs, EF Core migrations, health check endpoint
+
+---
+
+## Tech stack
+
+| Layer | Stack |
+|---|---|
+| Frontend | React 18 + Vite, Tailwind CSS, Lucide icons, Sonner toasts, vite-plugin-pwa |
+| Backend | .NET 8 Web API, EF Core, MailKit (SMTP), BCrypt, Serilog |
+| Database | PostgreSQL (works locally or with Neon's free cloud tier) |
+| Email | Gmail SMTP via app password |
+| AI | Google Gemini 2.0 Flash (free tier) |
+| Auth | JWT bearer tokens, BCrypt password hashing |
 
 ---
 
 ## Prerequisites
 
-- Node.js 18+ and npm
-- .NET 8 SDK
-- A [Courier](https://www.courier.com/) account with an **Auth Token** and
-  configured Email + WhatsApp providers
+- **.NET 8 SDK**
+- **Node.js 20+** and **npm**
+- **PostgreSQL** — either local install or a free [Neon](https://neon.tech) account
+- **A Gmail account** with a 16-character [App Password](https://myaccount.google.com/apppasswords)
+- **A Gemini API key** (free) from [Google AI Studio](https://aistudio.google.com/app/apikey)
 
 ---
 
-## 1. Backend — `.NET 8 Web API`
+## Setup
+
+### 1. Backend
 
 ```bash
 cd backend/TechDigest.Api
 dotnet restore
-dotnet user-secrets init
-dotnet user-secrets set "Courier:ApiKey" "pk_prod_XXXXXXXXXXXXX"
+
+# Set secrets (never committed)
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=...;Database=...;Username=...;Password=...;SslMode=Require;Trust Server Certificate=true"
+dotnet user-secrets set "Smtp:Password" "your-gmail-app-password"
+dotnet user-secrets set "Gemini:ApiKey" "AIza..."
+dotnet user-secrets set "Jwt:SecretKey" "any-long-random-string-at-least-32-chars"
+
 dotnet run
 ```
 
-The API listens on `http://localhost:5231` (see `Properties/launchSettings.json`).
+The API starts on `http://localhost:5231`. EF Core auto-applies migrations on startup
+to create the `Users` and `DigestHistories` tables.
 
-### Endpoints
-
-| Method | Path                          | Purpose                                    |
-| ------ | ----------------------------- | ------------------------------------------ |
-| GET    | `/api/notify/feed?maxItems=5` | Returns parsed RSS posts (debug / preview) |
-| POST   | `/api/notify`                 | Fetches feeds and dispatches via Courier   |
-
-POST body:
-
-```json
-{
-  "email": "you@example.com",
-  "whatsAppNumber": "+15555550123",
-  "maxItems": 5
-}
-```
-
-### Configuration
-
-`appsettings.json` holds the feed list and a blank `Courier:ApiKey`. **Never
-commit your real key** — use `dotnet user-secrets` locally and Azure App
-Service **Configuration → Application settings** in production.
-
-```json
-{
-  "RssFeeds": [
-    "https://devblogs.microsoft.com/dotnet/feed/",
-    "https://devblogs.microsoft.com/aspnet/feed/",
-    "https://devblogs.microsoft.com/visualstudio/feed/"
-  ],
-  "Courier": { "ApiKey": "" }
-}
-```
-
----
-
-## 2. Frontend — `React + Vite + Tailwind`
+### 2. Frontend
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env     # adjust VITE_API_URL if the backend port differs
 npm run dev
 ```
 
-Open `http://localhost:5173`.
-
-- Click the gear icon → enter a destination email and/or WhatsApp number.
-  Preferences live in `localStorage`, not on the server.
-- Click **Blast Updates** to trigger the `.NET` API.
-- Toast notifications surface success / failure via **Sonner**.
+Open `http://localhost:5173` → register → check inbox for verification code → onboarding wizard → done.
 
 ---
 
-## 3. Azure deployment (milestones)
+## Endpoints (high-level)
 
-- **Backend** → Azure App Service (Linux, .NET 8). Set the `Courier:ApiKey`
-  and optionally `RssFeeds__0`, `RssFeeds__1`, … under Configuration.
-- **Frontend** → Azure Static Web Apps. Set a `VITE_API_URL` build-time
-  variable pointing at the App Service URL and rebuild.
-- Lock the API down with **CORS** (already wired in `Program.cs`) and an
-  App Service access restriction or Azure AD auth for internal-only use.
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/register` | Create account, send verification code |
+| `POST` | `/api/auth/verify-email` | Confirm with 6-digit code |
+| `POST` | `/api/auth/login` | Get JWT (rate-limited: 5/15 min) |
+| `POST` | `/api/auth/forgot-password` | Email a reset link |
+| `POST` | `/api/auth/reset-password` | Set new password using token |
+| `GET`  | `/api/auth/me` | Current user + settings |
+| `PUT`  | `/api/auth/settings` | Update preferences |
+| `POST` | `/api/auth/snooze` | Snooze for N days |
+| `POST` | `/api/auth/test-email` | Send sample email |
+| `GET`  | `/api/notify/preview` | What today's digest would contain |
+| `GET`  | `/api/notify/history` | Last 30 days of sent digests |
+| `GET`  | `/api/notify/next-send` | Countdown info |
+| `POST` | `/api/notify` | Send digest now |
+| `GET`  | `/health` | Service health (Postgres reachable) |
+
+Full Swagger UI at `http://localhost:5231/swagger` when in Development.
 
 ---
 
-## Tech stack summary
+## Configuration
 
-| Layer         | Tech                                                      |
-| ------------- | --------------------------------------------------------- |
-| UI            | React 18, Vite, Tailwind CSS, Lucide icons, Sonner toasts |
-| API           | .NET 8 Web API, controllers, typed `HttpClient`           |
-| RSS parsing   | `System.ServiceModel.Syndication`                         |
-| Routing       | Courier `/send` (email + WhatsApp channels)               |
-| Cloud target  | Azure Static Web Apps + Azure App Service                 |
+All non-secret config lives in `backend/TechDigest.Api/appsettings.json`. Secrets go
+into `dotnet user-secrets` (local) or environment variables (production).
+
+| Key | Where to set it | What it is |
+|---|---|---|
+| `ConnectionStrings:Postgres` | user-secrets | Postgres connection string |
+| `Smtp:User` | appsettings.json | Gmail address |
+| `Smtp:Password` | user-secrets | Gmail App Password (16 chars) |
+| `Gemini:ApiKey` | user-secrets | Google AI Studio API key |
+| `Jwt:SecretKey` | user-secrets | Long random string for token signing |
+| `DailyDigest:SendTimeUtc` | appsettings.json | UTC time for daily send (default `04:00` = 9:30 AM IST) |
+| `RssFeeds` | appsettings.json | Fallback feeds if user has no topics |
+
+---
+
+## Deployment
+
+- **Backend** — Docker image or Railway / Render / Fly.io. Set all the secrets above as
+  environment variables (e.g. `Smtp__Password=...` with double underscore).
+- **Frontend** — Vercel / Netlify static deploy. Set `VITE_API_URL` to your backend URL.
+- **Database** — Neon free tier is plenty for personal use; upgrade as needed.
+
+---
+
+## Licence
+
+Personal project. Use freely.

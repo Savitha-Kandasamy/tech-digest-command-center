@@ -1,0 +1,33 @@
+# Build artefacts
+**/bin/
+**/obj/
+**/dist/
+**/node_modules/
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.user
+
+# Logs
+**/logs/
+*.log
+
+# Database files (in case sqlite ever comes back)
+*.db
+*.db-shm
+*.db-wal
+
+# Environment / secrets
+.env
+.env.local
+appsettings.Production.json
+appsettings.*.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Vite
+.vite/
