@@ -1,0 +1,26 @@
+# Build artefacts — these should NEVER be copied into a Docker image.
+# The image will rebuild them cleanly inside the container.
+**/bin
+**/obj
+**/out
+
+# Runtime data
+**/logs
+*.log
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+
+# IDE / OS
+.vs
+.idea
+.vscode
+*.user
+.DS_Store
+
+# Git
+.git
+.gitignore
+.gitattributes
